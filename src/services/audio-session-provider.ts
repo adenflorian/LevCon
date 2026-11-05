@@ -25,7 +25,7 @@ type HelperMutationResponse = {
 };
 
 type HelperRequest = {
-	command: "list" | "adjust-volume" | "toggle-mute";
+	command: "list" | "adjust-volume" | "limit-volume" | "toggle-mute";
 	id?: string;
 	delta?: number;
 	min?: number;
@@ -168,7 +168,29 @@ export class AudioSessionProvider {
 		const response = await this.runHelper<HelperListResponse>({
 			command: "list",
 		});
-		const sessions = normalizeSessions(this.decorateRecentActivity(this.applyOptimisticState([response.endpoint, ...response.sessions])));
+		// Match the displayed labels (such as Discord App) before optimistic state
+		// can hide a volume reset reported by Windows.
+		const observedSessions = normalizeSessions([response.endpoint, ...response.sessions]);
+		for (const session of observedSessions) {
+			const { max } = resolveVolumeLimits(session, this.volumeLimits);
+			if (session.volume <= max) {
+				continue;
+			}
+
+			const result = await this.runHelper<HelperMutationResponse>({
+				command: "limit-volume",
+				id: session.id,
+				max,
+			});
+			if (result.ok) {
+				session.volume = max;
+				const optimistic = this.optimisticStateBySessionId.get(session.id);
+				if (optimistic?.volume !== undefined && optimistic.volume > max) {
+					optimistic.volume = max;
+				}
+			}
+		}
+		const sessions = normalizeSessions(this.decorateRecentActivity(this.applyOptimisticState(observedSessions)));
 		this.cachedSessions = sessions;
 		return sessions;
 	}

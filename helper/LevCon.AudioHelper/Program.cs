@@ -50,6 +50,7 @@ static object ExecuteCommand(string command, string[] commandArgs)
   return command switch
   {
     "list" => ListSessions(),
+    "limit-volume" => LimitVolume(GetRequiredOption(commandArgs, "--id"), ParseInt(GetRequiredOption(commandArgs, "--max"))),
     "adjust-volume" => AdjustVolume(GetRequiredOption(commandArgs, "--id"), ParseInt(GetRequiredOption(commandArgs, "--delta")), ParseInt(GetOption(commandArgs, "--min") ?? "0"), ParseInt(GetOption(commandArgs, "--max") ?? "100")),
     "toggle-mute" => ToggleMute(GetRequiredOption(commandArgs, "--id")),
     _ => throw new InvalidOperationException($"Unknown command '{command}'."),
@@ -93,10 +94,35 @@ static string[] BuildCommandArgs(HelperRequest request)
   return request.Command switch
   {
     "list" => ["--visibility", request.Visibility ?? "all"],
+    "limit-volume" => ["--id", request.Id ?? throw new InvalidOperationException("Missing id."), "--max", (request.Max ?? throw new InvalidOperationException("Missing max.")).ToString()],
     "adjust-volume" => ["--id", request.Id ?? throw new InvalidOperationException("Missing id."), "--delta", (request.Delta ?? throw new InvalidOperationException("Missing delta.")).ToString(), "--min", (request.Min ?? 0).ToString(), "--max", (request.Max ?? 100).ToString()],
     "toggle-mute" => ["--id", request.Id ?? throw new InvalidOperationException("Missing id.")],
     _ => [],
   };
+}
+
+// Read the current volume again so a concurrent decrease is never undone.
+// Automatic enforcement must also leave the mute state unchanged.
+static object LimitVolume(string sessionId, int max)
+{
+  var ceiling = Math.Clamp(max, 0, 100) / 100f;
+  if (sessionId == EndpointVolumeSessionId)
+  {
+    using var device = GetDefaultRenderDevice();
+    if (device.AudioEndpointVolume.MasterVolumeLevelScalar > ceiling)
+    {
+      device.AudioEndpointVolume.MasterVolumeLevelScalar = ceiling;
+    }
+    return new MutationResult(true);
+  }
+
+  using var session = FindSession(sessionId);
+  if (session is null) return new MutationResult(false);
+  if (session.SimpleAudioVolume.Volume > ceiling)
+  {
+    session.SimpleAudioVolume.Volume = ceiling;
+  }
+  return new MutationResult(true);
 }
 
 static object AdjustVolume(string sessionId, int delta, int min, int max)

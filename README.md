@@ -29,7 +29,7 @@ The plugin currently exposes these Stream Deck actions:
 The `Mixer Slot` property inspector exposes global settings for:
 
 - `Volume curve` - Linear (default) or Logarithmic. Logarithmic maps dial travel exponentially onto Windows volume percentages for finer control near silence, with a minimum 1% change per turn. Displayed values remain Windows volume percentages.
-- `Per-app volume limits` - one `app, minimum, maximum` rule per line (for example `spotify, 1, 100`). The first case-insensitive app/process name match wins. Defaults to 0–100. Limits apply when turning a dial; press to mute independently. External volume changes are not restricted.
+- `Per-app volume limits` - one `app, minimum, maximum` rule per line (for example `spotify, 1, 100`). The first case-insensitive app/process name match wins. Defaults to 0–100. Both limits apply when turning a dial; press to mute independently. While the mixer is active, its half-second refresh also lowers volumes above their maximum, including after app restarts or Windows volume resets. Automatic enforcement preserves mute and leaves volumes below the maximum unchanged.
 - `Step Size` - knob increment size for volume changes
 - `Priority List` - preferred app ordering matchers
 - `Blacklist` - sessions to exclude from the UI
