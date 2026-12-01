@@ -298,13 +298,14 @@ static object ListSessions()
 
     var active = session.State == NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateActive;
 
+    var sessionId = GetSessionId(session);
     visibleSessions.Add(new SessionDto(
-        GetSessionId(session),
+        sessionId,
         BuildDisplayName(session),
         BuildIconDataUri(session),
         BuildProcessName(session),
         session.GetProcessID,
-        GetCachedProcessCommandLine(session.GetProcessID),
+        GetCachedProcessCommandLine(sessionId, session.GetProcessID),
       false,
       session.GetSessionIdentifier,
       session.GetSessionInstanceIdentifier,
@@ -315,6 +316,12 @@ static object ListSessions()
         (int)Math.Round(session.SimpleAudioVolume.Volume * 100f),
         session.SimpleAudioVolume.Mute,
         active));
+  }
+
+  var liveProcessKeys = visibleSessions.Select(session => (session.Id, session.ProcessId)).ToHashSet();
+  foreach (var key in HelperCache.ProcessCommandLines.Keys.ToArray())
+  {
+    if (!liveProcessKeys.Contains(key)) HelperCache.ProcessCommandLines.Remove(key);
   }
 
   return new SessionListResult(BuildEndpointVolume(device), visibleSessions);
@@ -461,19 +468,24 @@ static string? TryGetProcessPath(uint processId)
   }
 }
 
-static string? GetCachedProcessCommandLine(uint processId)
+static string? GetCachedProcessCommandLine(string sessionId, uint processId)
 {
   if (processId == 0)
   {
     return null;
   }
 
-  if (!HelperCache.ProcessCommandLineById.TryGetValue(processId, out var commandLine))
+  var key = (sessionId, processId);
+  var now = Environment.TickCount64;
+  if (HelperCache.ProcessCommandLines.TryGetValue(key, out var cached) && now < cached.RetryAt)
   {
-    commandLine = TryGetProcessCommandLine(processId);
-    HelperCache.ProcessCommandLineById[processId] = commandLine;
+    return cached.CommandLine;
   }
 
+  var commandLine = TryGetProcessCommandLine(processId);
+  // A new audio session can appear before its process metadata is available.
+  var retryAt = string.IsNullOrWhiteSpace(commandLine) ? now + 2_000 : long.MaxValue;
+  HelperCache.ProcessCommandLines[key] = (commandLine, retryAt);
   return commandLine;
 }
 
@@ -537,7 +549,7 @@ record SessionListResult(SessionDto Endpoint, IReadOnlyList<SessionDto> Sessions
 
 static class HelperCache
 {
-  public static readonly Dictionary<uint, string?> ProcessCommandLineById = [];
+  public static readonly Dictionary<(string SessionId, uint ProcessId), (string? CommandLine, long RetryAt)> ProcessCommandLines = [];
 }
 
 static class NativeMethods

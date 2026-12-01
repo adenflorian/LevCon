@@ -68,6 +68,43 @@ test('uses Discord role labels and observes real volume before optimistic state'
   assert.equal(sessions.find(s => s.id === 'voice').volume, 100);
 });
 
+test('keeps the Discord App cap when Windows reports a lone replacement session', async () => {
+  const fixture = setup();
+  fixture.provider.setVolumeLimits([{ matcher: 'Discord App', min: 0, max: 20 }]);
+  fixture.setSessions([app('restarted', 100, { processCommandLine: '--utility-sub-type=audio.mojom.AudioService' })]);
+  const sessions = await fixture.read();
+  assert.equal(sessions.find(s => s.id === 'restarted').displayName, 'Discord App');
+  assert.deepEqual(fixture.requests, [{ command: 'limit-volume', id: 'restarted', max: 20 }]);
+});
+
+test('polls for resets with the mixer off-screen and the session hidden', async t => {
+  let tick;
+  const timer = { unref: () => timer };
+  t.mock.method(globalThis, 'setInterval', callback => {
+    tick = callback;
+    return timer;
+  });
+  const clear = t.mock.method(globalThis, 'clearInterval', () => {});
+  const fixture = setup();
+  fixture.provider.setBlacklistMatchers(['discord']);
+  t.after(() => fixture.provider.setBlacklistMatchers(undefined));
+  fixture.setSessions([app('background', 100)]);
+  tick();
+  const firstRefresh = fixture.provider.inFlightSessions;
+  tick();
+  assert.equal(fixture.provider.inFlightSessions, firstRefresh);
+  assert.equal((await firstRefresh).some(session => session.id === 'background'), false);
+  fixture.setSessions([app('background', 90)]);
+  tick();
+  await fixture.provider.inFlightSessions;
+  assert.deepEqual(fixture.requests, [
+    { command: 'limit-volume', id: 'background', max: 20 },
+    { command: 'limit-volume', id: 'background', max: 20 },
+  ]);
+  fixture.provider.setVolumeLimits([]);
+  assert.deepEqual(clear.mock.calls.at(-1).arguments, [timer]);
+});
+
 test('retries a failed cap on the next refresh without claiming success', async () => {
   const fixture = setup();
   fixture.setSessions([app('app', 100)]);

@@ -34,12 +34,7 @@ let globalStepSize = DEFAULT_STEP_SIZE;
 let globalSettingsLoaded: Promise<void> | undefined;
 
 streamDeck.settings.onDidReceiveGlobalSettings<MixerGlobalSettings>((ev) => {
-	globalStepSize = clampStepSize(ev.settings.stepSize);
-	mixerRuntime.volumeCurve = ev.settings.volumeCurve === "logarithmic" ? "logarithmic" : "linear";
-	audioSessionProvider.setVolumeLimits(ev.settings.volumeLimits);
-	audioSessionProvider.setPriorityMatchers(ev.settings.priorityMatchers);
-	audioSessionProvider.setBlacklistMatchers(ev.settings.blacklistMatchers);
-	audioSessionProvider.setShowOutputVolume(ev.settings.showOutputVolume);
+	applyGlobalSettings(ev.settings);
 });
 
 @action({ UUID: MIXER_SLOT_UUID })
@@ -491,20 +486,22 @@ function resolveSlotIndex(action: MixerSlotActionInstance): number {
 	return action.coordinates?.column ?? 0;
 }
 
-async function ensureGlobalSettingsLoaded(): Promise<void> {
-	if (!globalSettingsLoaded) {
-		globalSettingsLoaded = streamDeck.settings.getGlobalSettings<MixerGlobalSettings>()
-			.then((settings) => {
-				globalStepSize = clampStepSize(settings.stepSize);
-				mixerRuntime.volumeCurve = settings.volumeCurve === "logarithmic" ? "logarithmic" : "linear";
-				audioSessionProvider.setVolumeLimits(settings.volumeLimits);
-				audioSessionProvider.setPriorityMatchers(settings.priorityMatchers);
-				audioSessionProvider.setBlacklistMatchers(settings.blacklistMatchers);
-				audioSessionProvider.setShowOutputVolume(settings.showOutputVolume);
-			});
-	}
+function applyGlobalSettings(settings: MixerGlobalSettings): void {
+	globalStepSize = clampStepSize(settings.stepSize);
+	mixerRuntime.volumeCurve = settings.volumeCurve === "logarithmic" ? "logarithmic" : "linear";
+	audioSessionProvider.setVolumeLimits(settings.volumeLimits);
+	audioSessionProvider.setPriorityMatchers(settings.priorityMatchers);
+	audioSessionProvider.setBlacklistMatchers(settings.blacklistMatchers);
+	audioSessionProvider.setShowOutputVolume(settings.showOutputVolume);
+}
 
-	await globalSettingsLoaded;
+export function ensureGlobalSettingsLoaded(): Promise<void> {
+	return globalSettingsLoaded ??= streamDeck.settings.getGlobalSettings<MixerGlobalSettings>()
+		.then(applyGlobalSettings)
+		.catch(error => {
+			globalSettingsLoaded = undefined;
+			throw error;
+		});
 }
 
 function clampStepSize(stepSize: number | undefined): number {

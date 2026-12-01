@@ -10,6 +10,7 @@ import { resolveVolumeLimits, type VolumeLimit } from './volume-limits';
 
 const INACTIVE_ICON_DELAY_MS = 5_000;
 const PEAK_ACTIVITY_THRESHOLD = 0.001;
+const VOLUME_CAP_REFRESH_INTERVAL_MS = 500;
 let showOutputVolume = true;
 let sessionPriorityMatchers: string[] = [];
 const DEFAULT_BLACKLIST_MATCHERS = ["system sounds"];
@@ -43,15 +44,23 @@ type PendingHelperResponse = {
 
 export class AudioSessionProvider {
 	readonly mode = "helper";
-  private volumeLimits: VolumeLimit[] = [];
+	private volumeLimits: VolumeLimit[] = [];
+	private volumeCapTimer?: ReturnType<typeof setInterval>;
 
-  public setVolumeLimits(rules: VolumeLimit[] | undefined): void {
-    this.volumeLimits = Array.isArray(rules) ? rules : [];
-  }
+	public setVolumeLimits(rules: VolumeLimit[] | undefined): void {
+		this.volumeLimits = Array.isArray(rules) ? rules : [];
+		if (this.volumeLimits.some(rule => typeof rule?.matcher === "string" && rule.matcher.trim() &&
+			Number.isFinite(rule.max) && Math.round(rule.max) < 100)) {
+			this.volumeCapTimer ??= setInterval(() => this.refreshInBackground(), VOLUME_CAP_REFRESH_INTERVAL_MS).unref();
+		} else {
+			clearInterval(this.volumeCapTimer);
+			this.volumeCapTimer = undefined;
+		}
+	}
 
-  public getVolumeLimits(sessionId: string): { min: number; max: number } {
-    return resolveVolumeLimits(this.cachedSessions?.find(session => session.id === sessionId), this.volumeLimits);
-  }
+	public getVolumeLimits(sessionId: string): { min: number; max: number } {
+		return resolveVolumeLimits(this.cachedSessions?.find(session => session.id === sessionId), this.volumeLimits);
+	}
 
 	private helperExecutablePath?: string;
 	private readonly lastActiveAtBySessionId = new Map<string, number>();
@@ -66,7 +75,7 @@ export class AudioSessionProvider {
 
 	public async listSessions(): Promise<MixerSession[]> {
 		if (this.cachedSessions) {
-			void this.refreshSessions();
+			this.refreshInBackground();
 			return this.cachedSessions;
 		}
 
@@ -164,13 +173,18 @@ export class AudioSessionProvider {
 		return nextFetch;
 	}
 
+	private refreshInBackground(): void {
+		if (!this.inFlightSessions) {
+			void this.refreshSessions().catch(error => console.warn("LevCon audio refresh failed:", error));
+		}
+	}
+
 	private async fetchSessions(): Promise<MixerSession[]> {
 		const response = await this.runHelper<HelperListResponse>({
 			command: "list",
 		});
-		// Match the displayed labels (such as Discord App) before optimistic state
-		// can hide a volume reset reported by Windows.
-		const observedSessions = normalizeSessions([response.endpoint, ...response.sessions]);
+		// Match role labels before UI filtering or optimistic volume can hide a reset.
+		const observedSessions = labelSessions([response.endpoint, ...response.sessions]);
 		for (const session of observedSessions) {
 			const { max } = resolveVolumeLimits(session, this.volumeLimits);
 			if (session.volume <= max) {
@@ -181,6 +195,9 @@ export class AudioSessionProvider {
 				command: "limit-volume",
 				id: session.id,
 				max,
+			}).catch(error => {
+				console.warn("LevCon volume cap failed:", error);
+				return { ok: false };
 			});
 			if (result.ok) {
 				session.volume = max;
@@ -190,7 +207,7 @@ export class AudioSessionProvider {
 				}
 			}
 		}
-		const sessions = normalizeSessions(this.decorateRecentActivity(this.applyOptimisticState(observedSessions)));
+		const sessions = visibleSessions(this.decorateRecentActivity(this.applyOptimisticState(observedSessions)));
 		this.cachedSessions = sessions;
 		return sessions;
 	}
@@ -287,15 +304,23 @@ export class AudioSessionProvider {
 			this.helperStderr += chunk.toString();
 		});
 
-		child.on("exit", (code, signal) => {
-			const reason = this.helperStderr.trim() || `Helper exited unexpectedly (code=${code ?? "null"}, signal=${signal ?? "null"}).`;
+		const resetHelper = (error: Error): void => {
+			if (this.helperProcess !== child) {
+				return;
+			}
 			this.helperProcess = undefined;
 			this.helperStdout?.close();
 			this.helperStdout = undefined;
 
 			while (this.pendingHelperResponses.length > 0) {
-				this.pendingHelperResponses.shift()?.reject(new Error(reason));
+				this.pendingHelperResponses.shift()?.reject(error);
 			}
+		};
+		child.on("error", resetHelper);
+		child.stdin.on("error", resetHelper);
+		child.on("exit", (code, signal) => {
+			const reason = this.helperStderr.trim() || `Helper exited unexpectedly (code=${code ?? "null"}, signal=${signal ?? "null"}).`;
+			resetHelper(new Error(reason));
 		});
 
 		return child;
@@ -374,8 +399,12 @@ export class AudioSessionProvider {
 export const audioSessionProvider = new AudioSessionProvider();
 
 export function normalizeSessions(sessions: MixerSession[]): MixerSession[] {
+	return visibleSessions(labelSessions(sessions));
+}
+
+function labelSessions(sessions: MixerSession[]): MixerSession[] {
 	const pinnedOutput = sessions.find((session) => session.isOutputVolume);
-	const appSessions = sessions.filter((session) => !session.isOutputVolume && !isBlacklistedSession(session));
+	const appSessions = sessions.filter((session) => !session.isOutputVolume);
 	const groups = new Map<string, MixerSession[]>();
 
 	for (const session of appSessions) {
@@ -391,20 +420,16 @@ export function normalizeSessions(sessions: MixerSession[]): MixerSession[] {
 	const normalizedApps = appSessions.map((session) => {
 		const key = normalizeKey(baseLabel(session));
 		const group = groups.get(key) ?? [session];
+		const discordLabels = discordSessionLabels(session, group);
+		if (discordLabels) {
+			return { ...session, ...discordLabels };
+		}
+
 		if (group.length === 1) {
 			return {
 				...session,
 				displayName: baseLabel(session),
 				shortDisplayName: compactLabel(baseLabel(session)),
-			};
-		}
-
-		const discordLabels = discordDuplicateLabels(session, group);
-		if (discordLabels) {
-			return {
-				...session,
-				displayName: discordLabels.displayName,
-				shortDisplayName: discordLabels.shortDisplayName,
 			};
 		}
 
@@ -416,9 +441,9 @@ export function normalizeSessions(sessions: MixerSession[]): MixerSession[] {
 			displayName: label,
 			shortDisplayName: compactLabel(baseLabel(session), suffix),
 		};
-	}).sort(compareSessions);
+	});
 
-	if (!showOutputVolume || !pinnedOutput || isBlacklistedSession(pinnedOutput)) {
+	if (!pinnedOutput) {
 		return normalizedApps;
 	}
 
@@ -428,6 +453,14 @@ export function normalizeSessions(sessions: MixerSession[]): MixerSession[] {
 		shortDisplayName: "Output",
 		recentlyActive: true,
 	}, ...normalizedApps];
+}
+
+function visibleSessions(sessions: MixerSession[]): MixerSession[] {
+	const visible = sessions.filter(session =>
+		(!session.isOutputVolume || showOutputVolume) && !isBlacklistedSession(session));
+	const output = visible.find(session => session.isOutputVolume);
+	const apps = visible.filter(session => !session.isOutputVolume).sort(compareSessions);
+	return output ? [output, ...apps] : apps;
 }
 
 function baseLabel(session: MixerSession): string {
@@ -451,8 +484,8 @@ function duplicateSuffix(session: MixerSession, group: MixerSession[]): string {
 	return `${index + 1}`;
 }
 
-function discordDuplicateLabels(session: MixerSession, group: MixerSession[]): { displayName: string; shortDisplayName: string } | undefined {
-	if (!isDiscordSession(session) || !group.every(isDiscordSession)) {
+function discordSessionLabels(session: MixerSession, group: MixerSession[]): { displayName: string; shortDisplayName: string } | undefined {
+	if (!isDiscordSession(session)) {
 		return undefined;
 	}
 
@@ -462,7 +495,7 @@ function discordDuplicateLabels(session: MixerSession, group: MixerSession[]): {
 	}
 
 	const orderedGroup = [...group].sort(compareDuplicateSessions);
-	const matchingRole = orderedGroup.filter((candidate) => discordRole(candidate.processCommandLine) === role);
+	const matchingRole = orderedGroup.filter((candidate) => isDiscordSession(candidate) && discordRole(candidate.processCommandLine) === role);
 	const index = matchingRole.findIndex((candidate) => candidate.id === session.id);
 	const suffix = matchingRole.length > 1 ? ` ${index + 1}` : "";
 
