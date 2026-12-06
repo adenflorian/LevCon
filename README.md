@@ -30,6 +30,7 @@ The `Mixer Slot` property inspector exposes global settings for:
 
 - `Volume curve` - Linear (default) or Logarithmic. Logarithmic maps dial travel exponentially onto Windows volume percentages for finer control near silence, with a minimum 1% change per turn. Displayed values remain Windows volume percentages.
 - `Per-app volume curves` - one `app, curve` override per line, such as `spotify, logarithmic`. The first case-insensitive match against the app or executable name wins.
+- `Prevent zero app volume` skips downward dial ticks that would reach zero and restores zero-volume apps by one upward tick using their volume curve. The global setting defaults to off. Add overrides such as `spotify, on` or `discord voice, off` to control individual apps. Press and tap still toggle mute. Explicit 0% maximums take precedence.
 - `Per-app volume limits` - one `app, minimum, maximum` rule per line (for example `spotify, 1, 100`). The first case-insensitive app/process name match wins. Defaults to 0–100. Both limits apply when turning a dial. While the plugin is running, it checks caps every half second, even when the mixer is off-screen. Automatic enforcement preserves mute and leaves volumes below the maximum unchanged. Use `Discord` to cap all Discord sessions or `Discord App` to cap its app audio separately.
 - `Step Size` - knob increment size for volume changes
 - `Priority List` - preferred app ordering matchers

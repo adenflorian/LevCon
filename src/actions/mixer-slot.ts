@@ -51,7 +51,7 @@ export class MixerSlotAction extends SingletonAction<MixerSlotSettings> {
 	public override async onDialRotate(ev: DialRotateEvent<MixerSlotSettings>): Promise<void> {
 		await ensureGlobalSettingsLoaded();
 		const stepSize = globalStepSize;
-		const session = await mixerRuntime.adjustSlot(ev.action.device.id, resolveSlotIndex(ev.action), stepSize * ev.payload.ticks);
+		const session = await mixerRuntime.adjustSlot(ev.action.device.id, resolveSlotIndex(ev.action), stepSize, ev.payload.ticks);
 		if (!session) {
 			await ev.action.showAlert();
 			return;
@@ -491,6 +491,7 @@ function applyGlobalSettings(settings: MixerGlobalSettings): void {
 	mixerRuntime.volumeCurve = settings.volumeCurve === "logarithmic" ? "logarithmic" : "linear";
 	mixerRuntime.volumeCurves = Array.isArray(settings.volumeCurves) ? settings.volumeCurves : [];
 	audioSessionProvider.setVolumeLimits(settings.volumeLimits);
+	audioSessionProvider.setZeroVolumeSettings(settings, globalStepSize);
 	audioSessionProvider.setPriorityMatchers(settings.priorityMatchers);
 	audioSessionProvider.setBlacklistMatchers(settings.blacklistMatchers);
 	audioSessionProvider.setShowOutputVolume(settings.showOutputVolume);

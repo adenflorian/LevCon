@@ -24,6 +24,10 @@ const volumeCurveInput = document.getElementById("volumeCurve");
 volumeCurveInput.addEventListener("change", persistGlobalSettings);
 const volumeLimitsInput = document.getElementById("volumeLimits");
 volumeLimitsInput.addEventListener("change", persistGlobalSettings);
+const preventZeroVolumeInput = document.getElementById("preventZeroVolume");
+const zeroVolumeOverridesInput = document.getElementById("zeroVolumeOverrides");
+preventZeroVolumeInput.addEventListener("change", persistGlobalSettings);
+zeroVolumeOverridesInput.addEventListener("change", persistGlobalSettings);
 
 /**
  * @type {{ stepSizeNumber: HTMLInputElement; stepSizeRange: HTMLInputElement; priorityMatchers: HTMLTextAreaElement; blacklistMatchers: HTMLTextAreaElement; }}
@@ -102,6 +106,10 @@ function applyActionSettings(settings) {}
  */
 function applyGlobalSettings(settings) {
   savedGlobalSettings = settings;
+  preventZeroVolumeInput.checked = settings.preventZeroVolume === true;
+  zeroVolumeOverridesInput.value = (Array.isArray(settings.zeroVolumeOverrides) ? settings.zeroVolumeOverrides : [])
+    .filter(rule => typeof rule?.matcher === "string" && rule.matcher.trim() && typeof rule.preventZero === "boolean")
+    .map(rule => `${rule.matcher}, ${rule.preventZero ? "on" : "off"}`).join("\n");
   volumeCurveInput.value = settings.volumeCurve === "logarithmic" ? "logarithmic" : "linear";
   volumeCurvesInput.value = (Array.isArray(settings.volumeCurves) ? settings.volumeCurves : [])
     .filter(rule => typeof rule?.matcher === "string" && rule.matcher.trim())
@@ -180,6 +188,8 @@ function currentGlobalSettings() {
     volumeCurve: volumeCurveInput.value,
     volumeCurves: parseVolumeCurves(),
     volumeLimits: parseVolumeLimits(),
+    preventZeroVolume: preventZeroVolumeInput.checked,
+    zeroVolumeOverrides: readZeroVolumeOverrides().map(([matcher, mode]) => ({ matcher, preventZero: mode === "on" })),
     stepSize: clampNumber(elements.stepSizeNumber.value, 1, 25, 2),
     priorityMatchers: parsePriorityMatchers(elements.priorityMatchers.value),
     blacklistMatchers: parsePriorityMatchers(elements.blacklistMatchers.value),
@@ -204,6 +214,11 @@ function persistActionSettings() {
 }
 
 function persistGlobalSettings() {
+  const validOverrides = readZeroVolumeOverrides().every(parts =>
+    parts.length === 2 && parts[0] && ["on", "off"].includes(parts[1]));
+  zeroVolumeOverridesInput.setCustomValidity(validOverrides ? "" : "Use app, on or app, off.");
+  zeroVolumeOverridesInput.reportValidity();
+  if (!validOverrides) return;
   if (!validateVolumeCurves() || !validateVolumeLimits()) return;
   const settings = currentGlobalSettings();
   send({
@@ -253,6 +268,11 @@ function validateVolumeLimits() {
   volumeLimitsInput.setCustomValidity(valid ? '' : 'Use app, minimum, maximum with whole percentages from 0 to 100 and minimum <= maximum.');
   volumeLimitsInput.reportValidity();
   return valid;
+}
+
+function readZeroVolumeOverrides() {
+  return zeroVolumeOverridesInput.value.split(/\r?\n/).filter(line => line.trim())
+    .map(line => line.split(",").map(part => part.trim()));
 }
 
 function parseVolumeCurves() {

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AudioSessionProvider } from '../src/services/audio-session-provider.ts';
+import { AudioSessionProvider, audioSessionProvider } from '../src/services/audio-session-provider.ts';
+import { mixerRuntime } from '../src/services/mixer-runtime.ts';
 
 const app = (id, volume, extra = {}) => ({
   id, displayName: 'Discord', processName: 'Discord.exe', volume,
@@ -113,4 +114,50 @@ test('retries a failed cap on the next refresh without claiming success', async 
   fixture.setOk(true);
   assert.equal((await fixture.read()).find(s => s.id === 'app').volume, 20);
   assert.equal(fixture.requests.length, 2);
+});
+
+test('restores protected zero levels by one curve step and keeps mute', async () => {
+  const fixture = setup();
+  fixture.provider.setVolumeLimits([]);
+  fixture.provider.setZeroVolumeSettings({
+    preventZeroVolume: true,
+    volumeCurves: [{ matcher: 'spotify', curve: 'logarithmic' }],
+    zeroVolumeOverrides: [{ matcher: 'discord', preventZero: false }],
+  }, 5);
+  fixture.setSessions([
+    app('discord', 0),
+    app('spotify', 0, { displayName: 'Spotify', processName: 'Spotify.exe' }),
+    app('other', 0, { displayName: 'Other', processName: 'Other.exe' }),
+    app('quiet', 1, { displayName: 'Quiet', processName: 'Quiet.exe' }),
+  ]);
+  const sessions = await fixture.read();
+  assert.deepEqual(fixture.requests, [
+    { command: 'restore-zero', id: 'spotify', min: 1 },
+    { command: 'restore-zero', id: 'other', min: 5 },
+  ]);
+  assert.equal(sessions.find(session => session.id === 'spotify').muted, true);
+  assert.equal(sessions.find(session => session.id === 'discord').volume, 0);
+  fixture.provider.setZeroVolumeSettings({
+    zeroVolumeOverrides: [{ matcher: 'discord', preventZero: true }],
+  }, 5);
+  fixture.requests.length = 0;
+  await fixture.read();
+  assert.deepEqual(fixture.requests, [{ command: 'restore-zero', id: 'discord', min: 5 }]);
+  fixture.provider.setZeroVolumeSettings({}, 5);
+});
+
+test('a burst of dial ticks stops before zero, and an ignored tick preserves mute', async t => {
+  let session = app('dial', 10);
+  t.mock.method(mixerRuntime, 'getView', async () => ({ session }));
+  t.mock.method(audioSessionProvider, 'setOptimisticSessionState', () => {});
+  t.mock.method(audioSessionProvider, 'applyOptimisticVolumeChange', () => {});
+  const adjust = t.mock.method(audioSessionProvider, 'adjustVolume', async () => true);
+  audioSessionProvider.setZeroVolumeSettings({ preventZeroVolume: true }, 5);
+  t.after(() => audioSessionProvider.setZeroVolumeSettings({}, 5));
+
+  assert.equal((await mixerRuntime.adjustSlot('deck', 0, 5, -3)).volume, 5);
+  assert.deepEqual(adjust.mock.calls[0].arguments, ['dial', -5]);
+  session = app('dial', 5);
+  assert.equal((await mixerRuntime.adjustSlot('deck', 0, 5, -1)).muted, true);
+  assert.equal(adjust.mock.callCount(), 1);
 });

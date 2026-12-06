@@ -23,6 +23,12 @@ test('settings round trip preserves other settings and validates user input', ()
  vm.runInContext('persistGlobalSettings()', context);
  assert.equal(messages.at(-1).payload.volumeCurves[0].matcher, 'Spotify');
  assert.equal(messages.at(-1).payload.volumeCurves[0].curve, 'logarithmic');
+ assert.equal(messages.at(-1).payload.preventZeroVolume, false);
+ nodes.get('preventZeroVolume').checked = true;
+ nodes.get('zeroVolumeOverrides').value = 'Spotify, off';
+ vm.runInContext('persistGlobalSettings()', context);
+ assert.equal(messages.at(-1).payload.preventZeroVolume, true);
+ assert.equal(messages.at(-1).payload.zeroVolumeOverrides[0].preventZero, false);
  nodes.get('volumeLimits').value = 'spotify, 90, 10';
  const count = messages.length;
  vm.runInContext('persistGlobalSettings()', context);

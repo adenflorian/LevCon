@@ -43,16 +43,27 @@ class MixerRuntime {
 		this.stopRefreshLoopIfIdle();
 	}
 
-	public async adjustSlot(deviceId: string, slotIndex: number, delta: number): Promise<MixerSession | undefined> {
+	public async adjustSlot(deviceId: string, slotIndex: number, stepSize: number, ticks: number): Promise<MixerSession | undefined> {
 		const view = await this.getView(deviceId, slotIndex);
 		if (!view.session) {
 			return undefined;
 		}
 
-		delta = curvedVolumeDelta(view.session.volume, delta, resolveVolumeCurve(view.session, this.volumeCurves, this.volumeCurve));
+		const curve = resolveVolumeCurve(view.session, this.volumeCurves, this.volumeCurve);
 		const { min, max } = audioSessionProvider.getVolumeLimits(view.session.id);
-		const volume = Math.max(min, Math.min(max, view.session.volume + delta));
-		delta = volume - view.session.volume;
+		const ignoreZero = ticks < 0 && audioSessionProvider.preventsZeroVolume(view.session, max);
+		let volume = view.session.volume;
+		if (ignoreZero) {
+			for (let tick = 0; tick < -ticks; tick++) {
+				const next = clamp(volume + curvedVolumeDelta(volume, -stepSize, curve), min, max);
+				if (next === 0 || next === volume) break;
+				volume = next;
+			}
+			if (volume === view.session.volume) return view.session;
+		} else {
+			volume = clamp(volume + curvedVolumeDelta(volume, stepSize * ticks, curve), min, max);
+		}
+		const delta = volume - view.session.volume;
 		audioSessionProvider.setOptimisticSessionState(view.session);
 		audioSessionProvider.applyOptimisticVolumeChange(view.session.id, delta);
 		void this.adjustVolumeImmediately(deviceId, view.session.id, delta);

@@ -4,7 +4,8 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-import type { MixerSession } from "../types/mixer";
+import type { MixerGlobalSettings, MixerSession } from "../types/mixer";
+import { curvedVolumeDelta, resolveVolumeCurve } from './volume-curve';
 
 import { resolveVolumeLimits, type VolumeLimit } from './volume-limits';
 
@@ -23,14 +24,16 @@ type HelperListResponse = {
 
 type HelperMutationResponse = {
 	ok: boolean;
+	volume?: number;
 };
 
 type HelperRequest = {
-	command: "list" | "adjust-volume" | "limit-volume" | "toggle-mute";
+	command: "list" | "adjust-volume" | "limit-volume" | "restore-zero" | "toggle-mute";
 	id?: string;
 	delta?: number;
 	min?: number;
 	max?: number;
+	preventZero?: boolean;
 };
 
 type HelperErrorResponse = {
@@ -45,11 +48,40 @@ type PendingHelperResponse = {
 export class AudioSessionProvider {
 	readonly mode = "helper";
 	private volumeLimits: VolumeLimit[] = [];
+	private zeroVolumeSettings: MixerGlobalSettings = {};
+	private zeroVolumeStepSize = 5;
 	private volumeCapTimer?: ReturnType<typeof setInterval>;
 
 	public setVolumeLimits(rules: VolumeLimit[] | undefined): void {
 		this.volumeLimits = Array.isArray(rules) ? rules : [];
-		if (this.volumeLimits.some(rule => typeof rule?.matcher === "string" && rule.matcher.trim() &&
+		this.updateVolumeMonitor();
+	}
+
+	public setZeroVolumeSettings(settings: MixerGlobalSettings, stepSize: number): void {
+		this.zeroVolumeSettings = settings;
+		this.zeroVolumeStepSize = stepSize;
+		this.updateVolumeMonitor();
+	}
+
+	public preventsZeroVolume(session: MixerSession | undefined, max: number): boolean {
+		if (!session || session.isOutputVolume || max === 0) return false;
+		const rule = this.zeroVolumeOverrides().find(rule => {
+			if (typeof rule?.matcher !== "string" || typeof rule.preventZero !== "boolean") return false;
+			const matcher = rule.matcher.trim().toLowerCase();
+			return matcher && [session.displayName, session.processName].some(name => name.toLowerCase().includes(matcher));
+		});
+		return rule?.preventZero ?? (this.zeroVolumeSettings.preventZeroVolume === true);
+	}
+
+	private zeroVolumeOverrides(): NonNullable<MixerGlobalSettings["zeroVolumeOverrides"]> {
+		const rules = this.zeroVolumeSettings.zeroVolumeOverrides;
+		return Array.isArray(rules) ? rules : [];
+	}
+
+	private updateVolumeMonitor(): void {
+		const protectsZero = this.zeroVolumeSettings.preventZeroVolume === true ||
+			this.zeroVolumeOverrides().some(rule => rule?.preventZero === true);
+		if (protectsZero || this.volumeLimits.some(rule => typeof rule?.matcher === "string" && rule.matcher.trim() &&
 			Number.isFinite(rule.max) && Math.round(rule.max) < 100)) {
 			this.volumeCapTimer ??= setInterval(() => this.refreshInBackground(), VOLUME_CAP_REFRESH_INTERVAL_MS).unref();
 		} else {
@@ -128,11 +160,14 @@ export class AudioSessionProvider {
 	}
 
 	public async adjustVolume(sessionId: string, delta: number): Promise<boolean> {
+		const limits = this.getVolumeLimits(sessionId);
+		const session = this.cachedSessions?.find(session => session.id === sessionId);
 		const response = await this.runHelper<HelperMutationResponse>({
 			command: "adjust-volume",
 			id: sessionId,
 			delta,
-			...this.getVolumeLimits(sessionId),
+			...limits,
+			preventZero: this.preventsZeroVolume(session, limits.max),
 		});
 
 		if (!response.ok) {
@@ -186,22 +221,27 @@ export class AudioSessionProvider {
 		// Match role labels before UI filtering or optimistic volume can hide a reset.
 		const observedSessions = labelSessions([response.endpoint, ...response.sessions]);
 		for (const session of observedSessions) {
-			const { max } = resolveVolumeLimits(session, this.volumeLimits);
-			if (session.volume <= max) {
-				continue;
+			const { min, max } = resolveVolumeLimits(session, this.volumeLimits);
+			const shouldRestore = session.volume === 0 && this.preventsZeroVolume(session, max);
+			if (!shouldRestore && session.volume <= max) continue;
+
+			let request: HelperRequest = { command: "limit-volume", id: session.id, max };
+			let targetVolume = max;
+			if (shouldRestore) {
+				const { volumeCurve, volumeCurves } = this.zeroVolumeSettings;
+				const curve = resolveVolumeCurve(session, Array.isArray(volumeCurves) ? volumeCurves : [], volumeCurve ?? "linear");
+				const nextStep = curvedVolumeDelta(0, this.zeroVolumeStepSize, curve);
+				targetVolume = Math.min(max, Math.max(1, min, nextStep));
+				request = { command: "restore-zero", id: session.id, min: targetVolume };
 			}
 
-			const result = await this.runHelper<HelperMutationResponse>({
-				command: "limit-volume",
-				id: session.id,
-				max,
-			}).catch(error => {
-				console.warn("LevCon volume cap failed:", error);
-				return { ok: false };
+			const result = await this.runHelper<HelperMutationResponse>(request).catch(error => {
+				console.warn("LevCon automatic volume adjustment failed:", error);
 			});
-			if (result.ok) {
-				session.volume = max;
+			if (result?.ok) {
+				session.volume = result.volume ?? targetVolume;
 				const optimistic = this.optimisticStateBySessionId.get(session.id);
+				if (shouldRestore && optimistic?.volume === 0) optimistic.volume = session.volume;
 				if (optimistic?.volume !== undefined && optimistic.volume > max) {
 					optimistic.volume = max;
 				}

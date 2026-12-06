@@ -100,6 +100,14 @@
             <span>One rule per line; first matching app name wins. Dial limits do not affect the mute button.</span>
         </label>
         <label>
+            <span>Prevent zero app volume</span>
+            <input id="preventZeroVolume" type="checkbox" title="Skip dial turns that would reach zero and restore zero-volume apps by one step. Press or tap to mute.">
+        </label>
+        <label>
+            <span>Zero-volume protection overrides (app, on/off)</span>
+            <textarea id="zeroVolumeOverrides" rows="3" placeholder="spotify, on" title="Use on to protect an app or off to let it reach zero, regardless of the global setting."></textarea>
+        </label>
+        <label>
             <span>Priority List</span>
             <textarea id="priorityMatchers" rows="5" placeholder="discord&#10;chrome&#10;spotify"></textarea>
         </label>

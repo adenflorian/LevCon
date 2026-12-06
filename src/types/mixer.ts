@@ -27,6 +27,8 @@ export type MixerGlobalSettings = {
 	volumeCurve?: "linear" | "logarithmic";
 	volumeCurves?: { matcher: string; curve: "linear" | "logarithmic" }[];
 	volumeLimits?: { matcher: string; min: number; max: number }[];
+	preventZeroVolume?: boolean;
+	zeroVolumeOverrides?: { matcher: string; preventZero: boolean }[];
 	priorityMatchers?: string[];
 	blacklistMatchers?: string[];
 	showOutputVolume?: boolean;
