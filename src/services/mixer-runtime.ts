@@ -1,7 +1,7 @@
-import type { MixerSession, MixerViewModel } from "../types/mixer";
+import type { MixerGlobalSettings, MixerSession, MixerViewModel } from "../types/mixer";
 import { audioSessionProvider } from './audio-session-provider';
 
-import { curvedVolumeDelta } from './volume-curve';
+import { curvedVolumeDelta, resolveVolumeCurve } from './volume-curve';
 
 const DEVICE_REFRESH_INTERVAL_MS = 500;
 
@@ -20,6 +20,7 @@ type PagerRegistration = {
 
 class MixerRuntime {
 	public volumeCurve: "linear" | "logarithmic" = "linear";
+	public volumeCurves: NonNullable<MixerGlobalSettings["volumeCurves"]> = [];
 	private readonly pageByDevice = new Map<string, number>();
 	private readonly pagers = new Map<string, PagerRegistration>();
 	private readonly slots = new Map<string, SlotRegistration>();
@@ -48,7 +49,7 @@ class MixerRuntime {
 			return undefined;
 		}
 
-		delta = curvedVolumeDelta(view.session.volume, delta, this.volumeCurve);
+		delta = curvedVolumeDelta(view.session.volume, delta, resolveVolumeCurve(view.session, this.volumeCurves, this.volumeCurve));
 		const { min, max } = audioSessionProvider.getVolumeLimits(view.session.id);
 		const volume = Math.max(min, Math.min(max, view.session.volume + delta));
 		delta = volume - view.session.volume;

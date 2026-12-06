@@ -19,6 +19,10 @@ test('settings round trip preserves other settings and validates user input', ()
  nodes.get('volumeCurve').value = 'linear';
  vm.runInContext('persistGlobalSettings()', context);
  assert.equal(messages.at(-1).payload.volumeCurve, 'linear');
+ nodes.get('volumeCurves').value = 'Spotify, logarithmic';
+ vm.runInContext('persistGlobalSettings()', context);
+ assert.equal(messages.at(-1).payload.volumeCurves[0].matcher, 'Spotify');
+ assert.equal(messages.at(-1).payload.volumeCurves[0].curve, 'logarithmic');
  nodes.get('volumeLimits').value = 'spotify, 90, 10';
  const count = messages.length;
  vm.runInContext('persistGlobalSettings()', context);

@@ -489,6 +489,7 @@ function resolveSlotIndex(action: MixerSlotActionInstance): number {
 function applyGlobalSettings(settings: MixerGlobalSettings): void {
 	globalStepSize = clampStepSize(settings.stepSize);
 	mixerRuntime.volumeCurve = settings.volumeCurve === "logarithmic" ? "logarithmic" : "linear";
+	mixerRuntime.volumeCurves = Array.isArray(settings.volumeCurves) ? settings.volumeCurves : [];
 	audioSessionProvider.setVolumeLimits(settings.volumeLimits);
 	audioSessionProvider.setPriorityMatchers(settings.priorityMatchers);
 	audioSessionProvider.setBlacklistMatchers(settings.blacklistMatchers);

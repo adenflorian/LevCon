@@ -7,3 +7,19 @@ export function curvedVolumeDelta(volume: number, delta: number, curve: string |
   // Windows volumes are integer percentages here; every nonzero turn must move at least 1%.
   return (delta > 0 ? Math.min(100, Math.max(current + 1, target)) : Math.max(0, Math.min(current - 1, target))) - current;
 }
+import type { MixerGlobalSettings, MixerSession } from '../types/mixer';
+
+export function resolveVolumeCurve(
+  session: MixerSession,
+  rules: NonNullable<MixerGlobalSettings["volumeCurves"]>,
+  fallback: "linear" | "logarithmic",
+): "linear" | "logarithmic" {
+  for (const rule of rules) {
+    if (typeof rule?.matcher !== "string" || (rule.curve !== "linear" && rule.curve !== "logarithmic")) continue;
+    const matcher = rule.matcher.trim().toLowerCase();
+    if (matcher && [session.displayName, session.processName].some(name => name.toLowerCase().includes(matcher))) {
+      return rule.curve;
+    }
+  }
+  return fallback;
+}

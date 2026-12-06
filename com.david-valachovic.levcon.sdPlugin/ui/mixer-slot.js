@@ -18,6 +18,8 @@ let actionContext;
 let actionUuid;
 let showOutputVolume = true;
 let savedGlobalSettings = {};
+const volumeCurvesInput = document.getElementById("volumeCurves");
+volumeCurvesInput.addEventListener("change", persistGlobalSettings);
 const volumeCurveInput = document.getElementById("volumeCurve");
 volumeCurveInput.addEventListener("change", persistGlobalSettings);
 const volumeLimitsInput = document.getElementById("volumeLimits");
@@ -101,6 +103,10 @@ function applyActionSettings(settings) {}
 function applyGlobalSettings(settings) {
   savedGlobalSettings = settings;
   volumeCurveInput.value = settings.volumeCurve === "logarithmic" ? "logarithmic" : "linear";
+  volumeCurvesInput.value = (Array.isArray(settings.volumeCurves) ? settings.volumeCurves : [])
+    .filter(rule => typeof rule?.matcher === "string" && rule.matcher.trim())
+    .map(rule => rule.matcher + ", " + (rule.curve === "logarithmic" ? "logarithmic" : "linear"))
+    .join("\n");
   volumeLimitsInput.value = (Array.isArray(settings.volumeLimits) ? settings.volumeLimits : [])
     .filter(rule => typeof rule?.matcher === "string" && rule.matcher.trim())
     .map(rule => `${rule.matcher}, ${rule.min}, ${rule.max}`)
@@ -172,6 +178,7 @@ function currentGlobalSettings() {
   return {
     ...savedGlobalSettings,
     volumeCurve: volumeCurveInput.value,
+    volumeCurves: parseVolumeCurves(),
     volumeLimits: parseVolumeLimits(),
     stepSize: clampNumber(elements.stepSizeNumber.value, 1, 25, 2),
     priorityMatchers: parsePriorityMatchers(elements.priorityMatchers.value),
@@ -197,7 +204,7 @@ function persistActionSettings() {
 }
 
 function persistGlobalSettings() {
-  if (!validateVolumeLimits()) return;
+  if (!validateVolumeCurves() || !validateVolumeLimits()) return;
   const settings = currentGlobalSettings();
   send({
     event: "setGlobalSettings",
@@ -245,5 +252,21 @@ function validateVolumeLimits() {
   });
   volumeLimitsInput.setCustomValidity(valid ? '' : 'Use app, minimum, maximum with whole percentages from 0 to 100 and minimum <= maximum.');
   volumeLimitsInput.reportValidity();
+  return valid;
+}
+
+function parseVolumeCurves() {
+  return volumeCurvesInput.value.split(/\r?\n/).filter(line => line.trim()).map(line => {
+    const [matcher, curve] = line.split(',').map(part => part.trim());
+    return { matcher, curve };
+  });
+}
+function validateVolumeCurves() {
+  const valid = volumeCurvesInput.value.split(/\r?\n/).filter(line => line.trim()).every(line => {
+    const parts = line.split(',').map(part => part.trim());
+    return parts.length === 2 && parts[0] && ['linear', 'logarithmic'].includes(parts[1]);
+  });
+  volumeCurvesInput.setCustomValidity(valid ? '' : 'Use app, linear or app, logarithmic.');
+  volumeCurvesInput.reportValidity();
   return valid;
 }

@@ -86,9 +86,13 @@
         </label>
 
         <label>
-            <span>Volume curve</span>
+            <span>Per-app volume curves (app, curve)</span>
+            <textarea id="volumeCurves" rows="4" placeholder="spotify, logarithmic"></textarea>
+        </label>
+        <label>
+            <span>Default volume curve</span>
             <select id="volumeCurve"><option value="linear">Linear</option><option value="logarithmic">Logarithmic</option></select>
-            <span>Logarithmic gives finer control at low volumes. Step Size controls travel along the curve; the display shows Windows volume %.</span>
+            <span>Linear is the default. One rule per line; first matching app name wins. Use linear or logarithmic. Logarithmic gives finer control at low volumes.</span>
         </label>
         <label>
             <span>Per-app volume limits (app, minimum %, maximum %)</span>

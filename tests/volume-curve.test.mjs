@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { curvedVolumeDelta } from '../src/services/volume-curve.ts';
+import { curvedVolumeDelta, resolveVolumeCurve } from '../src/services/volume-curve.ts';
+test('a saved Spotify rule follows the executable name across session changes', () => {
+  const rules = [{ matcher: ' Spotify ', curve: 'logarithmic' }];
+  assert.equal(resolveVolumeCurve({ displayName: 'New Spotify session', processName: 'Spotify.exe' }, rules, 'linear'), 'logarithmic');
+  assert.equal(resolveVolumeCurve({ displayName: 'Music', processName: 'SPOTIFY.EXE' }, rules, 'linear'), 'logarithmic');
+  assert.equal(resolveVolumeCurve({ displayName: 'Other', processName: 'other.exe' }, rules, 'linear'), 'linear');
+});
 test('linear remains the default', () => {
   for (const mode of [undefined, 'linear', 'invalid']) assert.equal(curvedVolumeDelta(50, 10, mode), 10);
 });
