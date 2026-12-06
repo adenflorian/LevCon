@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { curvedVolumeDelta, resolveVolumeCurve } from '../src/services/volume-curve.ts';
+import { curvedVolumeDelta, protectedVolumeBounds, resolveVolumeCurve, stepProtectedVolume } from '../src/services/volume-curve.ts';
+test('protected two-percent steps use the even grid with either curve', () => {
+  for (const curve of ['linear', 'logarithmic']) {
+    assert.deepEqual(protectedVolumeBounds(2, 0, 99), { min: 2, max: 98 });
+    assert.equal(stepProtectedVolume(10, 2, -20, curve, 0, 99), 2);
+    assert.equal(stepProtectedVolume(2, 2, -1, curve, 0, 99), 2);
+    assert.equal(stepProtectedVolume(3, 2, -1, curve, 0, 99), 2);
+    assert.equal(stepProtectedVolume(2, 2, 1, curve, 0, 99), 4);
+  }
+  assert.deepEqual(protectedVolumeBounds(2, 0, 1), { min: 1, max: 1 });
+});
 test('a saved Spotify rule follows the executable name across session changes', () => {
   const rules = [{ matcher: ' Spotify ', curve: 'logarithmic' }];
   assert.equal(resolveVolumeCurve({ displayName: 'New Spotify session', processName: 'Spotify.exe' }, rules, 'linear'), 'logarithmic');

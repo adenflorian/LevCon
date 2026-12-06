@@ -132,7 +132,7 @@ test('restores protected zero levels by one curve step and keeps mute', async ()
   ]);
   const sessions = await fixture.read();
   assert.deepEqual(fixture.requests, [
-    { command: 'restore-zero', id: 'spotify', min: 1 },
+    { command: 'restore-zero', id: 'spotify', min: 5 },
     { command: 'restore-zero', id: 'other', min: 5 },
   ]);
   assert.equal(sessions.find(session => session.id === 'spotify').muted, true);
@@ -156,7 +156,7 @@ test('a burst of dial ticks stops before zero, and an ignored tick preserves mut
   t.after(() => audioSessionProvider.setZeroVolumeSettings({}, 5));
 
   assert.equal((await mixerRuntime.adjustSlot('deck', 0, 5, -3)).volume, 5);
-  assert.deepEqual(adjust.mock.calls[0].arguments, ['dial', -5]);
+  assert.deepEqual(adjust.mock.calls[0].arguments, ['dial', -5, 5]);
   session = app('dial', 5);
   assert.equal((await mixerRuntime.adjustSlot('deck', 0, 5, -1)).muted, true);
   assert.equal(adjust.mock.callCount(), 1);

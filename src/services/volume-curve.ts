@@ -9,6 +9,30 @@ export function curvedVolumeDelta(volume: number, delta: number, curve: string |
 }
 import type { MixerGlobalSettings, MixerSession } from '../types/mixer';
 
+export function protectedVolumeBounds(stepSize: number, min: number, max: number): { min: number; max: number } {
+  const firstStep = Math.max(stepSize, Math.ceil(min / stepSize) * stepSize);
+  const lastStep = Math.floor(max / stepSize) * stepSize;
+  return firstStep <= lastStep ? { min: firstStep, max: lastStep } : { min: Math.max(1, min), max };
+}
+
+export function stepProtectedVolume(
+  volume: number, stepSize: number, ticks: number, curve: string, min: number, max: number,
+): number {
+  const bounds = protectedVolumeBounds(stepSize, min, max);
+  const direction = Math.sign(ticks);
+  for (let tick = 0; tick < Math.abs(ticks); tick++) {
+    const target = volume + curvedVolumeDelta(volume, direction * stepSize, curve);
+    const rounded = Math.round(target / stepSize) * stepSize;
+    const nextStep = direction > 0
+      ? Math.max(rounded, (Math.floor(volume / stepSize) + 1) * stepSize)
+      : Math.min(rounded, (Math.ceil(volume / stepSize) - 1) * stepSize);
+    const next = Math.max(bounds.min, Math.min(bounds.max, nextStep));
+    if ((next - volume) * direction <= 0) break;
+    volume = next;
+  }
+  return volume;
+}
+
 export function resolveVolumeCurve(
   session: MixerSession,
   rules: NonNullable<MixerGlobalSettings["volumeCurves"]>,

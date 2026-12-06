@@ -5,7 +5,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import type { MixerGlobalSettings, MixerSession } from "../types/mixer";
-import { curvedVolumeDelta, resolveVolumeCurve } from './volume-curve';
+import { protectedVolumeBounds } from './volume-curve';
 
 import { resolveVolumeLimits, type VolumeLimit } from './volume-limits';
 
@@ -34,6 +34,7 @@ type HelperRequest = {
 	min?: number;
 	max?: number;
 	preventZero?: boolean;
+	targetVolume?: number;
 };
 
 type HelperErrorResponse = {
@@ -159,7 +160,7 @@ export class AudioSessionProvider {
 		}));
 	}
 
-	public async adjustVolume(sessionId: string, delta: number): Promise<boolean> {
+	public async adjustVolume(sessionId: string, delta: number, targetVolume?: number): Promise<boolean> {
 		const limits = this.getVolumeLimits(sessionId);
 		const session = this.cachedSessions?.find(session => session.id === sessionId);
 		const response = await this.runHelper<HelperMutationResponse>({
@@ -168,6 +169,7 @@ export class AudioSessionProvider {
 			delta,
 			...limits,
 			preventZero: this.preventsZeroVolume(session, limits.max),
+			targetVolume,
 		});
 
 		if (!response.ok) {
@@ -228,10 +230,7 @@ export class AudioSessionProvider {
 			let request: HelperRequest = { command: "limit-volume", id: session.id, max };
 			let targetVolume = max;
 			if (shouldRestore) {
-				const { volumeCurve, volumeCurves } = this.zeroVolumeSettings;
-				const curve = resolveVolumeCurve(session, Array.isArray(volumeCurves) ? volumeCurves : [], volumeCurve ?? "linear");
-				const nextStep = curvedVolumeDelta(0, this.zeroVolumeStepSize, curve);
-				targetVolume = Math.min(max, Math.max(1, min, nextStep));
+				targetVolume = protectedVolumeBounds(this.zeroVolumeStepSize, min, max).min;
 				request = { command: "restore-zero", id: session.id, min: targetVolume };
 			}
 

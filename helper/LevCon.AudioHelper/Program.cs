@@ -52,7 +52,7 @@ static object ExecuteCommand(string command, string[] commandArgs)
     "list" => ListSessions(),
     "limit-volume" => LimitVolume(GetRequiredOption(commandArgs, "--id"), ParseInt(GetRequiredOption(commandArgs, "--max"))),
     "restore-zero" => RestoreZeroVolume(GetRequiredOption(commandArgs, "--id"), ParseInt(GetRequiredOption(commandArgs, "--min"))),
-    "adjust-volume" => AdjustVolume(GetRequiredOption(commandArgs, "--id"), ParseInt(GetRequiredOption(commandArgs, "--delta")), ParseInt(GetOption(commandArgs, "--min") ?? "0"), ParseInt(GetOption(commandArgs, "--max") ?? "100"), GetOption(commandArgs, "--prevent-zero") == "true"),
+    "adjust-volume" => AdjustVolume(GetRequiredOption(commandArgs, "--id"), ParseInt(GetRequiredOption(commandArgs, "--delta")), ParseInt(GetOption(commandArgs, "--min") ?? "0"), ParseInt(GetOption(commandArgs, "--max") ?? "100"), GetOption(commandArgs, "--prevent-zero") == "true", GetOption(commandArgs, "--target-volume")),
     "toggle-mute" => ToggleMute(GetRequiredOption(commandArgs, "--id")),
     _ => throw new InvalidOperationException($"Unknown command '{command}'."),
   };
@@ -97,7 +97,7 @@ static string[] BuildCommandArgs(HelperRequest request)
     "list" => ["--visibility", request.Visibility ?? "all"],
     "limit-volume" => ["--id", request.Id ?? throw new InvalidOperationException("Missing id."), "--max", (request.Max ?? throw new InvalidOperationException("Missing max.")).ToString()],
     "restore-zero" => ["--id", request.Id ?? throw new InvalidOperationException("Missing id."), "--min", (request.Min ?? throw new InvalidOperationException("Missing min.")).ToString()],
-    "adjust-volume" => ["--id", request.Id ?? throw new InvalidOperationException("Missing id."), "--delta", (request.Delta ?? throw new InvalidOperationException("Missing delta.")).ToString(), "--min", (request.Min ?? 0).ToString(), "--max", (request.Max ?? 100).ToString(), "--prevent-zero", request.PreventZero == true ? "true" : "false"],
+    "adjust-volume" => ["--id", request.Id ?? throw new InvalidOperationException("Missing id."), "--delta", (request.Delta ?? throw new InvalidOperationException("Missing delta.")).ToString(), "--min", (request.Min ?? 0).ToString(), "--max", (request.Max ?? 100).ToString(), "--prevent-zero", request.PreventZero == true ? "true" : "false", "--target-volume", request.TargetVolume?.ToString() ?? ""],
     "toggle-mute" => ["--id", request.Id ?? throw new InvalidOperationException("Missing id.")],
     _ => [],
   };
@@ -140,7 +140,7 @@ static object RestoreZeroVolume(string sessionId, int nextStepPercent)
   return new MutationResult(true, (int)Math.Round(volume.Volume * 100f));
 }
 
-static object AdjustVolume(string sessionId, int delta, int min, int max, bool preventZero)
+static object AdjustVolume(string sessionId, int delta, int min, int max, bool preventZero, string? requestedTarget)
 {
   min = Math.Clamp(min, 0, 100);
   max = Math.Clamp(max, min, 100);
@@ -163,7 +163,13 @@ static object AdjustVolume(string sessionId, int delta, int min, int max, bool p
     return new MutationResult(false);
   }
 
-  var targetVolume = Math.Clamp((int)Math.Round(session.SimpleAudioVolume.Volume * 100f) + delta, min, max);
+  var currentVolume = (int)Math.Round(session.SimpleAudioVolume.Volume * 100f);
+  var targetVolume = Math.Clamp(currentVolume + delta, min, max);
+  if (!string.IsNullOrEmpty(requestedTarget) && targetVolume != ParseInt(requestedTarget))
+  {
+    // The session changed since the dial chose a step. Refresh before trying another tick.
+    return new MutationResult(false);
+  }
   if (preventZero && max > 0 && targetVolume == 0) return new MutationResult(false);
   session.SimpleAudioVolume.Volume = targetVolume / 100f;
   if (targetVolume > 0)
@@ -540,7 +546,8 @@ record HelperRequest(
   int? Delta,
   int? Min,
   int? Max,
-  bool? PreventZero
+  bool? PreventZero,
+  int? TargetVolume
 );
 
 record SessionDto(

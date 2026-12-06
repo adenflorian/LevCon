@@ -1,7 +1,7 @@
 import type { MixerGlobalSettings, MixerSession, MixerViewModel } from "../types/mixer";
 import { audioSessionProvider } from './audio-session-provider';
 
-import { curvedVolumeDelta, resolveVolumeCurve } from './volume-curve';
+import { curvedVolumeDelta, resolveVolumeCurve, stepProtectedVolume } from './volume-curve';
 
 const DEVICE_REFRESH_INTERVAL_MS = 500;
 
@@ -51,22 +51,15 @@ class MixerRuntime {
 
 		const curve = resolveVolumeCurve(view.session, this.volumeCurves, this.volumeCurve);
 		const { min, max } = audioSessionProvider.getVolumeLimits(view.session.id);
-		const ignoreZero = ticks < 0 && audioSessionProvider.preventsZeroVolume(view.session, max);
-		let volume = view.session.volume;
-		if (ignoreZero) {
-			for (let tick = 0; tick < -ticks; tick++) {
-				const next = clamp(volume + curvedVolumeDelta(volume, -stepSize, curve), min, max);
-				if (next === 0 || next === volume) break;
-				volume = next;
-			}
-			if (volume === view.session.volume) return view.session;
-		} else {
-			volume = clamp(volume + curvedVolumeDelta(volume, stepSize * ticks, curve), min, max);
-		}
+		const protectsZero = audioSessionProvider.preventsZeroVolume(view.session, max);
+		const volume = protectsZero
+			? stepProtectedVolume(view.session.volume, stepSize, ticks, curve, min, max)
+			: clamp(view.session.volume + curvedVolumeDelta(view.session.volume, stepSize * ticks, curve), min, max);
+		if (protectsZero && volume === view.session.volume) return view.session;
 		const delta = volume - view.session.volume;
 		audioSessionProvider.setOptimisticSessionState(view.session);
 		audioSessionProvider.applyOptimisticVolumeChange(view.session.id, delta);
-		void this.adjustVolumeImmediately(deviceId, view.session.id, delta);
+		void this.adjustVolumeImmediately(deviceId, view.session.id, delta, protectsZero ? volume : undefined);
 		return {
 			...view.session,
 			volume,
@@ -200,8 +193,8 @@ class MixerRuntime {
 		await Promise.all(refreshables.map(async (refreshable) => refreshable.refresh()));
 	}
 
-	private async adjustVolumeImmediately(deviceId: string, sessionId: string, delta: number): Promise<void> {
-		await audioSessionProvider.adjustVolume(sessionId, delta);
+	private async adjustVolumeImmediately(deviceId: string, sessionId: string, delta: number, targetVolume?: number): Promise<void> {
+		await audioSessionProvider.adjustVolume(sessionId, delta, targetVolume);
 		await this.refreshDevice(deviceId);
 	}
 }
