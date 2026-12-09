@@ -228,8 +228,8 @@ static string? TryReadIcon(string? location)
   {
     NativeMethods.ExtractIconEx(path, index, out large, out small, 1);
     var handle = large != IntPtr.Zero ? large : small;
-  if (handle == IntPtr.Zero && index != 0) return null;
-  using Icon? icon = handle != IntPtr.Zero ? (Icon)Icon.FromHandle(handle).Clone() : Icon.ExtractAssociatedIcon(path);
+  if (handle == IntPtr.Zero && index != 0) return null;
+  using Icon? icon = handle != IntPtr.Zero ? (Icon)Icon.FromHandle(handle).Clone() : Icon.ExtractAssociatedIcon(path);
     if (icon is null) return null;
     using var bitmap = icon.ToBitmap();
     using var stream = new MemoryStream();
@@ -308,6 +308,30 @@ static AudioSessionControl? FindSession(string sessionId)
   return null;
 }
 
+// Windows keeps audio sessions around after their process exits, which showed up as duplicate Discord controls.
+static bool IsStaleSessionOfExitedProcess(AudioSessionControl session)
+{
+  var processId = session.GetProcessID;
+  if (processId == 0 || session.IsSystemSoundsSession)
+  {
+    return false;
+  }
+
+  try
+  {
+    using var process = Process.GetProcessById((int)processId);
+    return process.HasExited;
+  }
+  catch (ArgumentException)
+  {
+    return true;
+  }
+  catch
+  {
+    return false;
+  }
+}
+
 static object ListSessions()
 {
   using var device = GetDefaultRenderDevice();
@@ -317,6 +341,11 @@ static object ListSessions()
   for (var index = 0; index < sessions.Count; index += 1)
   {
     using var session = sessions[index];
+
+    if (IsStaleSessionOfExitedProcess(session))
+    {
+      continue;
+    }
 
     var active = session.State == NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateActive;
 
