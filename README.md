@@ -79,6 +79,16 @@ pnpm run watch
 
 The watch script rebuilds the helper, watches the Rollup bundle, and restarts the Stream Deck plugin after each successful build.
 
+## Install an update
+
+Stream Deck runs a **copy** of the plugin in `%APPDATA%\Elgato\StreamDeck\Plugins\com.david-valachovic.levcon.sdPlugin`, not the project folder, so a build alone does not reach the dials.
+
+1. Bump `Version` in `com.david-valachovic.levcon.sdPlugin/manifest.json`.
+2. Run `pnpm run build`.
+3. Run `pnpm exec streamdeck stop com.david-valachovic.levcon` so the audio helper is not locked.
+4. Copy `bin`, `ui`, `imgs`, `layouts` and `manifest.json` from the project's `.sdPlugin` folder into the installed one.
+5. Run `pnpm exec streamdeck restart com.david-valachovic.levcon`.
+
 ## Development Notes
 
 - The TypeScript plugin entry point is [src/plugin.ts](c:/Users/David/Projects/personal/levcon/src/plugin.ts).
