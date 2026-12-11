@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { curvedVolumeDelta, protectedVolumeBounds, resolveVolumeCurve, stepProtectedVolume } from '../src/services/volume-curve.ts';
 test('protected two-percent steps use the even grid with either curve', () => {
   for (const curve of ['linear', 'logarithmic']) {
-    assert.deepEqual(protectedVolumeBounds(2, 0, 99), { min: 2, max: 98 });
-    assert.equal(stepProtectedVolume(10, 2, -20, curve, 0, 99), 2);
-    assert.equal(stepProtectedVolume(2, 2, -1, curve, 0, 99), 2);
+    assert.deepEqual(protectedVolumeBounds(2, 0, 99), { min: 1, max: 98 });
+    assert.equal(stepProtectedVolume(10, 2, -20, curve, 0, 99), 1);
+    assert.equal(stepProtectedVolume(2, 2, -1, curve, 0, 99), 1);
     assert.equal(stepProtectedVolume(3, 2, -1, curve, 0, 99), 2);
+    assert.equal(stepProtectedVolume(1, 2, 1, curve, 0, 99), 2);
     assert.equal(stepProtectedVolume(2, 2, 1, curve, 0, 99), 4);
   }
   assert.deepEqual(protectedVolumeBounds(2, 0, 1), { min: 1, max: 1 });

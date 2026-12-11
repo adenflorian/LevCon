@@ -10,9 +10,10 @@ export function curvedVolumeDelta(volume: number, delta: number, curve: string |
 import type { MixerGlobalSettings, MixerSession } from '../types/mixer';
 
 export function protectedVolumeBounds(stepSize: number, min: number, max: number): { min: number; max: number } {
-  const firstStep = Math.max(stepSize, Math.ceil(min / stepSize) * stepSize);
+  // The floor is the lowest audible volume (1%), not the first step, so dials can still go very quiet.
+  const lowestAudible = Math.max(1, min);
   const lastStep = Math.floor(max / stepSize) * stepSize;
-  return firstStep <= lastStep ? { min: firstStep, max: lastStep } : { min: Math.max(1, min), max };
+  return lowestAudible <= lastStep ? { min: lowestAudible, max: lastStep } : { min: lowestAudible, max };
 }
 
 export function stepProtectedVolume(
@@ -21,8 +22,10 @@ export function stepProtectedVolume(
   const bounds = protectedVolumeBounds(stepSize, min, max);
   const direction = Math.sign(ticks);
   for (let tick = 0; tick < Math.abs(ticks); tick++) {
+    const isBelowFirstStep = direction > 0 && volume < stepSize;
     const target = volume + curvedVolumeDelta(volume, direction * stepSize, curve);
-    const rounded = Math.round(target / stepSize) * stepSize;
+    // The 1% floor sits off the step grid, so the first turn up lands on the first step.
+    const rounded = isBelowFirstStep ? stepSize : Math.round(target / stepSize) * stepSize;
     const nextStep = direction > 0
       ? Math.max(rounded, (Math.floor(volume / stepSize) + 1) * stepSize)
       : Math.min(rounded, (Math.ceil(volume / stepSize) - 1) * stepSize);
