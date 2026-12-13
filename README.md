@@ -12,7 +12,7 @@ It provides paged per-app volume control, mute toggling, page navigation, and a 
 - Paged app/session navigation
 - Optional pinned output volume tile
 - Global priority list and blacklist matching
-- Recently audible apps take priority within priority groups, with a five-second grace period for pauses. Concurrently active apps keep a stable alphabetical order; idle apps follow in order of last activity.
+- Within each priority group, unmuted active apps come first, followed by muted active apps, then idle apps. Active apps stay alphabetical within each tier for five seconds after their last signal. Idle apps follow in order of last activity.
 - Windows native audio helper built with .NET and NAudio
 
 ## Actions

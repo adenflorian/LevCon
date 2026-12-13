@@ -53,6 +53,35 @@ test('activity grace period survives alternating audio peaks and expires after s
   assert.deepEqual(ids(idle), ['b', 'a']);
 });
 
+test('muted activity follows unmuted activity but beats idle apps with or without Output', async t => {
+  const provider = new AudioSessionProvider();
+  const game = { ...app('game', 'Dirt Town'), muted: true, peakValue: 0.07 };
+  const spotify = { ...app('music', 'Spotify'), peakValue: 0.46 };
+  let now = 10_000;
+  t.mock.method(Date, 'now', () => now);
+  provider.runHelper = async () => ({
+    endpoint: { ...app('output', 'Output'), isOutputVolume: true },
+    sessions: [game, spotify, app('idle', 'Alpha'), app('chat', 'Discord App'), app('voice', 'Discord Voice')],
+  });
+  provider.setPriorityMatchers(['discord voice', 'discord app']);
+  t.after(() => {
+    provider.setPriorityMatchers([]);
+    provider.setShowOutputVolume(true);
+  });
+  async function read(showOutput) {
+    provider.setShowOutputVolume(showOutput);
+    return ids(await provider.listSessions());
+  }
+  assert.deepEqual(await read(true), ['output', 'voice', 'chat', 'music', 'game', 'idle']);
+  game.peakValue = 0;
+  now += 4_999;
+  assert.deepEqual(await read(false), ['voice', 'chat', 'music', 'game', 'idle']);
+  game.muted = false;
+  assert.deepEqual(await read(false), ['voice', 'chat', 'game', 'music', 'idle']);
+  now += 1;
+  assert.deepEqual(await read(false), ['voice', 'chat', 'music', 'game', 'idle']);
+});
+
 test('explicit priorities, output pinning, and duplicate identities remain stable', () => {
   const a = app('a', 'Alpha', 100, true), b = app('b', 'Beta');
   audioSessionProvider.setPriorityMatchers(['beta']);

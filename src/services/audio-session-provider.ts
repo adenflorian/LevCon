@@ -616,7 +616,13 @@ function compareSessions(left: MixerSession, right: MixerSession): number {
 		return activityRank;
 	}
 
-	if (!left.recentlyActive && !right.recentlyActive) {
+	// Windows can report peaks even when the session is muted.
+	if (left.recentlyActive && right.recentlyActive) {
+		const muteRank = compareBooleanRank(!left.muted, !right.muted);
+		if (muteRank !== 0) {
+			return muteRank;
+		}
+	} else {
 		const recencyRank = (right.lastAudibleAt ?? 0) - (left.lastAudibleAt ?? 0);
 		if (recencyRank !== 0) {
 			return recencyRank;
