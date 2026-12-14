@@ -13,6 +13,7 @@ It provides paged per-app volume control, mute toggling, page navigation, and a 
 - Optional pinned output volume tile
 - Global priority list and blacklist matching
 - Within each priority group, unmuted active apps come first, followed by muted active apps, then idle apps. Active apps stay alphabetical within each tier for five seconds after their last signal. Idle apps follow in order of last activity.
+- Discord voice users (such as the Unicom music bot) get their own slot that sets their Discord user volume while they're in your voice channel
 - Windows native audio helper built with .NET and NAudio
 
 ## Actions
@@ -35,8 +36,25 @@ The `Mixer Slot` property inspector exposes global settings for:
 - `Step Size` - knob increment size for volume changes
 - `Priority List` - preferred app ordering matchers
 - `Blacklist` - sessions to exclude from the UI
+- `Discord voice users` - one name or user ID per line (default `unicom`); see Discord voice users below
 
 The output volume tile visibility is controlled by the `Toggle Output Volume` action and stored in global settings.
+
+## Discord voice users
+
+When someone matching `Discord voice users` is in your current Discord voice channel, LevCon adds a slot for them.
+Turning the dial sets their **Discord user volume** (the same as right-click → User Volume), and pressing toggles your local mute for them.
+The slot counts as active while they're speaking, and it disappears when you or they leave the channel.
+LevCon's dial covers 0–100%; Discord's 100–200% boost range isn't reachable from the dial.
+
+Discord only allows this through its local RPC for apps you own, so it needs a one-time setup:
+
+1. Create an application at https://discord.com/developers/applications (for example `LevCon`).
+2. Under **OAuth2 → Redirects**, add `http://localhost`.
+3. Create `%APPDATA%\LevCon\discord.json` with `{ "clientId": "...", "clientSecret": "..." }`.
+4. Restart the plugin and click **Authorize** in the prompt Discord shows.
+
+LevCon saves the OAuth tokens to the same file and refreshes them itself, so the prompt only appears once.
 
 ## Project Layout
 

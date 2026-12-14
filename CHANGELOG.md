@@ -1,5 +1,11 @@
 # LevCon changelog
 
+## 0.1.4.0
+
+### Added
+
+- **Discord voice user slots** — People or bots in your Discord voice channel that match the new `Discord voice users` setting (default `unicom`) get a slot. The dial sets their Discord user volume, and press or tap toggles your local mute for them.
+
 ## 0.1.3.4
 
 ### Fixed

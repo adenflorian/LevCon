@@ -32,6 +32,7 @@ export type MixerGlobalSettings = {
 	priorityMatchers?: string[];
 	blacklistMatchers?: string[];
 	showOutputVolume?: boolean;
+	discordUsers?: string[];
 };
 
 export type MixerViewModel = {

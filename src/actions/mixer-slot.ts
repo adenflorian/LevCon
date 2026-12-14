@@ -5,6 +5,7 @@ import streamDeck, {
 } from '@elgato/streamdeck';
 
 import { audioSessionProvider } from '../services/audio-session-provider';
+import { discordVoice } from '../services/discord-voice';
 import { mixerRuntime } from '../services/mixer-runtime';
 
 import type { MixerGlobalSettings, MixerSession, MixerSlotSettings } from "../types/mixer";
@@ -495,6 +496,7 @@ function applyGlobalSettings(settings: MixerGlobalSettings): void {
 	audioSessionProvider.setPriorityMatchers(settings.priorityMatchers);
 	audioSessionProvider.setBlacklistMatchers(settings.blacklistMatchers);
 	audioSessionProvider.setShowOutputVolume(settings.showOutputVolume);
+	discordVoice.setUserMatchers(settings.discordUsers);
 }
 
 export function ensureGlobalSettingsLoaded(): Promise<void> {

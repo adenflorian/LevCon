@@ -5,6 +5,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import type { MixerGlobalSettings, MixerSession } from "../types/mixer";
+import { discordVoice, isDiscordUserSessionId } from './discord-voice';
 import { protectedVolumeBounds } from './volume-curve';
 
 import { resolveVolumeLimits, type VolumeLimit } from './volume-limits';
@@ -161,6 +162,10 @@ export class AudioSessionProvider {
 	}
 
 	public async adjustVolume(sessionId: string, delta: number, targetVolume?: number): Promise<boolean> {
+		if (isDiscordUserSessionId(sessionId)) {
+			return this.settleMutation(sessionId, await discordVoice.adjustVolume(sessionId, delta, targetVolume).catch(logDiscordError));
+		}
+
 		const limits = this.getVolumeLimits(sessionId);
 		const session = this.cachedSessions?.find(session => session.id === sessionId);
 		const response = await this.runHelper<HelperMutationResponse>({
@@ -172,28 +177,30 @@ export class AudioSessionProvider {
 			targetVolume,
 		});
 
-		if (!response.ok) {
-			this.optimisticStateBySessionId.delete(sessionId);
-		}
-
-		await this.refreshAllSessionCaches();
-
-		return response.ok;
+		return this.settleMutation(sessionId, response.ok);
 	}
 
 	public async toggleMute(sessionId: string): Promise<boolean> {
+		if (isDiscordUserSessionId(sessionId)) {
+			return this.settleMutation(sessionId, await discordVoice.toggleMute(sessionId).catch(logDiscordError));
+		}
+
 		const response = await this.runHelper<HelperMutationResponse>({
 			command: "toggle-mute",
 			id: sessionId,
 		});
 
-		if (!response.ok) {
+		return this.settleMutation(sessionId, response.ok);
+	}
+
+	private async settleMutation(sessionId: string, ok: boolean): Promise<boolean> {
+		if (!ok) {
 			this.optimisticStateBySessionId.delete(sessionId);
 		}
 
 		await this.refreshAllSessionCaches();
 
-		return response.ok;
+		return ok;
 	}
 
 	private refreshSessions(): Promise<MixerSession[]> {
@@ -221,7 +228,7 @@ export class AudioSessionProvider {
 			command: "list",
 		});
 		// Match role labels before UI filtering or optimistic volume can hide a reset.
-		const observedSessions = labelSessions([response.endpoint, ...response.sessions]);
+		const observedSessions = labelSessions([response.endpoint, ...response.sessions, ...discordVoice.sessions()]);
 		for (const session of observedSessions) {
 			const { min, max } = resolveVolumeLimits(session, this.volumeLimits);
 			const shouldRestore = session.volume === 0 && this.preventsZeroVolume(session, max);
@@ -234,7 +241,7 @@ export class AudioSessionProvider {
 				request = { command: "restore-zero", id: session.id, min: targetVolume };
 			}
 
-			const result = await this.runHelper<HelperMutationResponse>(request).catch(error => {
+			const result = await this.enforceVolume(session.id, request, targetVolume).catch(error => {
 				console.warn("LevCon automatic volume adjustment failed:", error);
 			});
 			if (result?.ok) {
@@ -249,6 +256,15 @@ export class AudioSessionProvider {
 		const sessions = visibleSessions(this.decorateRecentActivity(this.applyOptimisticState(observedSessions)));
 		this.cachedSessions = sessions;
 		return sessions;
+	}
+
+	private async enforceVolume(sessionId: string, request: HelperRequest, targetVolume: number): Promise<HelperMutationResponse> {
+		if (!isDiscordUserSessionId(sessionId)) {
+			return this.runHelper<HelperMutationResponse>(request);
+		}
+
+		const volume = await discordVoice.setVolume(sessionId, targetVolume);
+		return { ok: volume !== undefined, volume };
 	}
 
 	private async refreshAllSessionCaches(): Promise<void> {
@@ -728,6 +744,11 @@ function isBlacklistedSession(session: MixerSession): boolean {
 	}
 
 	return sessionBlacklistMatchers.some((matcher) => haystacks.some((value) => value.includes(matcher)));
+}
+
+function logDiscordError(error: unknown): false {
+	console.warn("LevCon Discord voice change failed:", error);
+	return false;
 }
 
 function isAudiblyActive(session: MixerSession): boolean {

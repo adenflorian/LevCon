@@ -23,6 +23,9 @@ volumeCurvesInput.addEventListener("change", persistGlobalSettings);
 const volumeCurveInput = document.getElementById("volumeCurve");
 volumeCurveInput.addEventListener("change", persistGlobalSettings);
 const volumeLimitsInput = document.getElementById("volumeLimits");
+const discordUsersInput = document.getElementById("discordUsers");
+discordUsersInput.addEventListener("change", persistGlobalSettings);
+const DEFAULT_DISCORD_USERS = ["unicom"];
 volumeLimitsInput.addEventListener("change", persistGlobalSettings);
 const preventZeroVolumeInput = document.getElementById("preventZeroVolume");
 const zeroVolumeOverridesInput = document.getElementById("zeroVolumeOverrides");
@@ -134,6 +137,7 @@ function applyGlobalSettings(settings) {
   elements.blacklistMatchers.value = Array.isArray(settings.blacklistMatchers)
     ? settings.blacklistMatchers.join("\n")
     : DEFAULT_BLACKLIST_MATCHERS.join("\n");
+  discordUsersInput.value = (Array.isArray(settings.discordUsers) ? settings.discordUsers : DEFAULT_DISCORD_USERS).join("\n");
 }
 
 /**
@@ -194,6 +198,7 @@ function currentGlobalSettings() {
     priorityMatchers: parsePriorityMatchers(elements.priorityMatchers.value),
     blacklistMatchers: parsePriorityMatchers(elements.blacklistMatchers.value),
     showOutputVolume,
+    discordUsers: parsePriorityMatchers(discordUsersInput.value),
   };
 }
 
