@@ -1,3 +1,4 @@
+import { showImage } from "../pointer";
 import type { KeyAction } from '@elgato/streamdeck';
 
 type PagerRenderState = {
@@ -33,7 +34,7 @@ export async function renderPagerAction(action: KeyAction<Record<string, never>>
 	const image = visible ? renderPagerKeySvg(label, direction, page, totalPages) : renderHiddenPagerKeySvg();
 	const renderState = pagerRenderStateByContext.get(action.id);
 	if (renderState?.image !== image) {
-		await action.setImage(image);
+		await showImage(action, image);
 	}
 	if (renderState?.title !== '') {
 		await action.setTitle('');

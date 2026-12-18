@@ -1,3 +1,4 @@
+import { connectPointer } from "./pointer";
 import streamDeck from '@elgato/streamdeck';
 
 import { MixerNextPageAction, MixerPreviousPageAction } from './actions/mixer-page';
@@ -13,6 +14,7 @@ streamDeck.actions.registerAction(new MixerNextPageAction());
 streamDeck.actions.registerAction(new ToggleOutputVolumeVisibilityAction());
 
 void streamDeck.connect()
+	.then(connectPointer)
 	.then(ensureGlobalSettingsLoaded)
 	.then(() => discordVoice.start())
 	.catch(error => streamDeck.logger.error("LevCon startup failed", error));

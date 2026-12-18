@@ -1,3 +1,4 @@
+import { follow, forget } from "../pointer";
 import {
 	action, KeyAction, KeyDownEvent, SingletonAction, WillAppearEvent, WillDisappearEvent
 } from '@elgato/streamdeck';
@@ -23,11 +24,14 @@ export class MixerPreviousPageAction extends SingletonAction<PagerSettings> {
 			return;
 		}
 
-		this.registerPager(ev.action, "Prev");
+		const key = ev.action;
+		follow(key, () => mixerRuntime.movePage(key.device.id, -1));
+		this.registerPager(key, "Prev");
 		await this.render(ev.action, "Prev");
 	}
 
 	public override onWillDisappear(ev: WillDisappearEvent<PagerSettings>): void {
+		forget(ev.action.id);
 		mixerRuntime.unregister(ev.action.id);
 	}
 
@@ -56,11 +60,14 @@ export class MixerNextPageAction extends SingletonAction<PagerSettings> {
 			return;
 		}
 
-		this.registerPager(ev.action, "Next");
+		const key = ev.action;
+		follow(key, () => mixerRuntime.movePage(key.device.id, 1));
+		this.registerPager(key, "Next");
 		await this.render(ev.action, "Next");
 	}
 
 	public override onWillDisappear(ev: WillDisappearEvent<PagerSettings>): void {
+		forget(ev.action.id);
 		mixerRuntime.unregister(ev.action.id);
 	}
 

@@ -1,5 +1,11 @@
 # LevCon changelog
 
+## 0.1.5.0
+
+### Added
+
+- **Optional Edgeway pointer** — Use the mouse on the visible Plus mixer keys and touch strip. Click to mute or turn the mouse wheel to adjust the selected volume.
+
 ## 0.1.4.0
 
 ### Added

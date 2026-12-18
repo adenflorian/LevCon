@@ -1,3 +1,4 @@
+import { follow, forget, showImage } from "../pointer";
 import streamDeck, {
   action, KeyAction, KeyDownEvent, SingletonAction, WillAppearEvent, WillDisappearEvent
 } from '@elgato/streamdeck';
@@ -29,6 +30,10 @@ export class ToggleOutputVolumeVisibilityAction extends SingletonAction<ToggleAc
 			return;
 		}
 
+		await this.toggle(ev.action);
+	}
+
+	private async toggle(action: ToggleActionInstance): Promise<void> {
 		await ensureOutputVisibilityLoaded();
 		const settings = await streamDeck.settings.getGlobalSettings<MixerGlobalSettings>();
 		const nextShowOutputVolume = !(settings.showOutputVolume ?? true);
@@ -39,8 +44,8 @@ export class ToggleOutputVolumeVisibilityAction extends SingletonAction<ToggleAc
 
 		audioSessionProvider.setShowOutputVolume(nextShowOutputVolume);
 		await streamDeck.settings.setGlobalSettings(nextSettings);
-		await renderToggleAction(ev.action);
-		await ev.action.showOk();
+		await renderToggleAction(action);
+		await action.showOk();
 	}
 
 	public override async onWillAppear(ev: WillAppearEvent<ToggleActionSettings>): Promise<void> {
@@ -50,6 +55,7 @@ export class ToggleOutputVolumeVisibilityAction extends SingletonAction<ToggleAc
 
 		const action = ev.action as ToggleActionInstance;
 		visibleActions.set(action.id, action);
+		follow(action, () => this.toggle(action));
 		mixerRuntime.registerPager({
 			contextId: action.id,
 			deviceId: action.device.id,
@@ -61,6 +67,7 @@ export class ToggleOutputVolumeVisibilityAction extends SingletonAction<ToggleAc
 
 	public override onWillDisappear(ev: WillDisappearEvent<ToggleActionSettings>): void {
 		visibleActions.delete(ev.action.id);
+		forget(ev.action.id);
 		mixerRuntime.unregister(ev.action.id);
 	}
 }
@@ -78,7 +85,7 @@ async function ensureOutputVisibilityLoaded(): Promise<void> {
 
 async function renderToggleAction(action: ToggleActionInstance): Promise<void> {
 	const showOutputVolume = audioSessionProvider.isOutputVolumeVisible();
-	await action.setImage(renderToggleOutputSvg(showOutputVolume));
+	await showImage(action, renderToggleOutputSvg(showOutputVolume));
 	await action.setTitle('');
 }
 

@@ -1,3 +1,4 @@
+import { follow, forget, showImage } from "../pointer";
 import streamDeck, {
 	action, BarSubType, DialAction, DialDownEvent, DialRotateEvent, DidReceiveSettingsEvent,
 	FeedbackPayload, KeyAction, KeyDownEvent, SingletonAction, TouchTapEvent, WillAppearEvent,
@@ -50,36 +51,31 @@ export class MixerSlotAction extends SingletonAction<MixerSlotSettings> {
 	}
 
 	public override async onDialRotate(ev: DialRotateEvent<MixerSlotSettings>): Promise<void> {
+		await this.rotate(ev.action, ev.payload.ticks);
+	}
+
+	private async rotate(action: DialAction<MixerSlotSettings>, ticks: number): Promise<void> {
 		await ensureGlobalSettingsLoaded();
 		const stepSize = globalStepSize;
-		const session = await mixerRuntime.adjustSlot(ev.action.device.id, resolveSlotIndex(ev.action), stepSize, ev.payload.ticks);
+		const session = await mixerRuntime.adjustSlot(action.device.id, resolveSlotIndex(action), stepSize, ticks);
 		if (!session) {
-			await ev.action.showAlert();
+			await action.showAlert();
 			return;
 		}
 
-		await this.renderDialSession(ev.action, session);
+		await this.renderDialSession(action, session);
 	}
 
 	public override async onDialDown(ev: DialDownEvent<MixerSlotSettings>): Promise<void> {
-		const changed = await mixerRuntime.toggleSlotMute(ev.action.device.id, resolveSlotIndex(ev.action));
-		if (!changed) {
-			await ev.action.showAlert();
-		}
+		await this.mute(ev.action);
 	}
 
 	public override async onKeyDown(ev: KeyDownEvent<MixerSlotSettings>): Promise<void> {
-		const changed = await mixerRuntime.toggleSlotMute(ev.action.device.id, resolveSlotIndex(ev.action));
-		if (!changed) {
-			await ev.action.showAlert();
-		}
+		await this.mute(ev.action);
 	}
 
 	public override async onTouchTap(ev: TouchTapEvent<MixerSlotSettings>): Promise<void> {
-		const changed = await mixerRuntime.toggleSlotMute(ev.action.device.id, resolveSlotIndex(ev.action));
-		if (!changed) {
-			await ev.action.showAlert();
-		}
+		await this.mute(ev.action);
 	}
 
 	public override async onWillAppear(ev: WillAppearEvent<MixerSlotSettings>): Promise<void> {
@@ -91,10 +87,16 @@ export class MixerSlotAction extends SingletonAction<MixerSlotSettings> {
 	public override onWillDisappear(ev: WillDisappearEvent<MixerSlotSettings>): void {
 		this.dialRenderStateByContext.delete(ev.action.id);
 		this.actionRenderStateByContext.delete(ev.action.id);
+		forget(ev.action.id);
 		mixerRuntime.unregister(ev.action.id);
 	}
 
+	private async mute(action: MixerSlotActionInstance): Promise<void> {
+		if (!await mixerRuntime.toggleSlotMute(action.device.id, resolveSlotIndex(action))) await action.showAlert();
+	}
+
 	private registerAction(action: MixerSlotActionInstance): void {
+		follow(action, () => this.mute(action), action.isDial() ? ticks => this.rotate(action, ticks) : undefined);
 		mixerRuntime.registerSlot({
 			contextId: action.id,
 			deviceId: action.device.id,
@@ -208,7 +210,7 @@ export class MixerSlotAction extends SingletonAction<MixerSlotSettings> {
 			return;
 		}
 
-		await action.setImage(image);
+		await showImage(action, image);
 		this.actionRenderStateByContext.set(action.id, {
 			...renderState,
 			image,

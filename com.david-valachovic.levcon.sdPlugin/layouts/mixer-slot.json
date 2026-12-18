@@ -78,6 +78,7 @@
       "border_w": 1,
       "value": 0,
       "zOrder": 4
-    }
+    },
+    { "key": "pointer", "type": "pixmap", "rect": [0, 0, 200, 100], "zOrder": 5 }
   ]
 }
